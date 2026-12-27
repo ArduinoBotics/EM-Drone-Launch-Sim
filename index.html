@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Drone Launch Sim</title>
+    <meta name="description" content="A coil-timing puzzle: fire an electromagnetic catapult and launch a drone.">
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: rgb(11, 22, 38); color: rgb(234, 241, 249); font: 16px/1.5 system-ui, sans-serif; }
+      canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+      .cover { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; background: rgb(11, 22, 38); }
+      .cover h1 { margin: 0; font-size: 28px; line-height: 1.2; }
+      .cover p { margin: 0; max-width: 46ch; }
+      .track { width: min(320px, 70vw); height: 8px; border-radius: 4px; background: rgb(44, 64, 90); overflow: hidden; }
+      .fill { width: 0; height: 100%; background: rgb(229, 138, 78); }
+      button { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); padding: 8px 16px; border: 1px solid rgb(127, 168, 214); border-radius: 4px; background: rgba(10, 58, 117, 0.85); color: white; font: inherit; cursor: pointer; }
+      button:focus-visible { outline: 3px solid rgb(229, 138, 78); outline-offset: 2px; }
+      [hidden] { display: none !important; }
+    </style>
+  </head>
+  <body>
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+    <button id="full" type="button" hidden>Full screen</button>
+    <div class="cover" id="cover">
+      <h1>Drone Launch Sim</h1>
+      <div class="track" id="track" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100"><div class="fill" id="fill"></div></div>
+      <p id="note" role="status">Loading</p>
+      <p id="small" hidden>This game is made for a computer screen. On a phone, the controls will be very small.</p>
+    </div>
+    <script>
+      const $ = id => document.getElementById(id);
+      const config = {
+        arguments: [],
+        dataUrl: "Build/Web.data.unityweb",
+        frameworkUrl: "Build/Web.framework.js.unityweb",
+        codeUrl: "Build/Web.wasm.unityweb",
+        streamingAssetsUrl: "StreamingAssets",
+        companyName: "DefaultCompany",
+        productName: "Drone Launch Sim",
+        productVersion: "0.1.0",
+        autoSyncPersistentDataPath: true,
+        devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5) // full Retina resolution is too slow on many laptops
+      };
+
+      function fail(message) {
+        console.error(message);
+        $("track").hidden = true;
+        $("cover").hidden = false;
+        $("note").textContent = location.protocol === "file:"
+          ? "The game can't run from a file on your computer. Upload it to a website or use a local web server."
+          : message === missing ? "Some of the game's files are missing from this site."
+          : "The game couldn't load. Refresh the page, or try an up-to-date Chrome, Edge, Firefox or Safari.";
+      }
+      const missing = "Game files not found";
+
+      $("small").hidden = Math.min(screen.width, screen.height) >= 600;
+
+      // The game files belong in a folder called Build. If they were uploaded beside this page instead, use them there.
+      function load(folder) {
+        const loader = document.createElement("script");
+        loader.src = folder + "Web.loader.js";
+        loader.onerror = () => {
+          if (!folder) return fail(missing);
+          for (const key in config) {
+            if (key.endsWith("Url") && key !== "streamingAssetsUrl") config[key] = config[key].replace(/^Build\//, "");
+            if (key.endsWith("Urls")) config[key] = config[key].map(url => url.replace(/^Build\//, ""));
+          }
+          load("");
+        };
+        loader.onload = start;
+        document.body.appendChild(loader);
+      }
+
+      const start = () => createUnityInstance($("unity-canvas"), config, progress => {
+        const percent = Math.round(progress * 100);
+        $("fill").style.width = percent + "%";
+        $("track").setAttribute("aria-valuenow", percent);
+      }).then(() => {
+        $("cover").hidden = true;
+        const root = document.documentElement;
+        const update = () => { $("full").hidden = !document.fullscreenEnabled || !!document.fullscreenElement; };
+        $("full").onclick = () => root.requestFullscreen().catch(console.error);
+        document.addEventListener("fullscreenchange", update);
+        update();
+      }).catch(fail);
+      load("Build/");
+    </script>
+  </body>
+</html>
