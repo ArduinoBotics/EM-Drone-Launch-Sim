@@ -39,11 +39,26 @@
         productName: "Drone Launch Sim",
         productVersion: "0.1.0",
         autoSyncPersistentDataPath: true,
+        cacheControl: () => "no-store", // leaves caching to the browser, so Unity doesn't also keep every old build
         devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5) // full Retina resolution is too slow on many laptops
       };
 
+      // If loading fails, try once more with completely fresh copies before showing an error.
+      const retryKey = "drone-launch-retry";
+      let retry = "";
+      try { retry = sessionStorage.getItem(retryKey) || ""; } catch (error) { } // storage can be blocked
+
       function fail(message) {
         console.error(message);
+        if (message !== missing && location.protocol !== "file:") {
+          try {
+            if (!retry) {
+              sessionStorage.setItem(retryKey, Date.now());
+              return location.reload();
+            }
+            sessionStorage.removeItem(retryKey);
+          } catch (error) { }
+        }
         $("track").hidden = true;
         $("cover").hidden = false;
         $("note").textContent = location.protocol === "file:"
@@ -55,20 +70,31 @@
 
       $("small").hidden = Math.min(screen.width, screen.height) >= 600;
 
-      // The game files belong in a folder called Build. If they were uploaded beside this page instead, use them there.
-      function load(folder) {
-        const loader = document.createElement("script");
-        loader.src = folder + "Web.loader.js";
-        loader.onerror = () => {
-          if (!folder) return fail(missing);
+      // Finds the game files and which build they're from, then loads them all by that build. Without this, a browser
+      // can mix files it kept from the last version with new ones, and the game crashes while loading.
+      // They belong in a folder called Build. If they were uploaded beside this page instead, that works too.
+      async function load() {
+        const data = config.dataUrl || config.primaryDataUrls[0];
+        for (const folder of ["Build/", ""]) {
+          let build = "";
+          try {
+            const answer = await fetch(data.replace(/^Build\//, folder), { method: "HEAD", cache: "no-store" });
+            if (answer.status === 404) continue;
+            build = (answer.headers.get("ETag") || answer.headers.get("Last-Modified") || "").replace(/[^A-Za-z0-9]/g, "") + retry;
+          } catch (error) { console.warn(error); } // offline or opened as a file: try anyway
+          const place = url => url.replace(/^Build\//, folder) + (build && "?build=" + build);
           for (const key in config) {
-            if (key.endsWith("Url") && key !== "streamingAssetsUrl") config[key] = config[key].replace(/^Build\//, "");
-            if (key.endsWith("Urls")) config[key] = config[key].map(url => url.replace(/^Build\//, ""));
+            if (key.endsWith("Url") && key !== "streamingAssetsUrl") config[key] = place(config[key]);
+            if (key.endsWith("Urls")) config[key] = config[key].map(place);
           }
-          load("");
-        };
-        loader.onload = start;
-        document.body.appendChild(loader);
+          const loader = document.createElement("script");
+          loader.src = place("Build/Web.loader.js");
+          loader.onerror = () => fail(missing);
+          loader.onload = start;
+          document.body.appendChild(loader);
+          return;
+        }
+        fail(missing);
       }
 
       const start = () => createUnityInstance($("unity-canvas"), config, progress => {
@@ -76,6 +102,7 @@
         $("fill").style.width = percent + "%";
         $("track").setAttribute("aria-valuenow", percent);
       }).then(() => {
+        try { sessionStorage.removeItem(retryKey); } catch (error) { }
         $("cover").hidden = true;
         const root = document.documentElement;
         const update = () => { $("full").hidden = !document.fullscreenEnabled || !!document.fullscreenElement; };
@@ -83,7 +110,7 @@
         document.addEventListener("fullscreenchange", update);
         update();
       }).catch(fail);
-      load("Build/");
+      load();
     </script>
   </body>
 </html>
